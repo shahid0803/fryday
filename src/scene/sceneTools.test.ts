@@ -241,6 +241,18 @@ describe('scene tool layer & command architecture', () => {
   })
 
   describe('generated object compatibility', () => {
+    it('targets a collision-suffixed generated ID before matching the original alias', () => {
+      const inserted = executeSceneCommand(createInitialScene(), {
+        type: 'insertGeneratedAsset',
+        asset: { id: 'frame', name: 'Imported Frame', modelUrl: '/mock-assets/mock-cube.glb' },
+      })
+      expect(inserted.result.objectId).toBe('frame-2')
+      const hidden = executeSceneCommand(inserted.scene, { type: 'hideObject', objectId: 'frame-2' })
+      expect(hidden.result.objectId).toBe('frame-2')
+      expect(hidden.scene.objects.find((object) => object.id === 'frame-2')?.visible).toBe(false)
+      expect(hidden.scene.objects.find((object) => object.id === 'frame')?.visible).toBe(true)
+    })
+
     it('inserts a generated asset as a normal scene object with full transform and undo support', () => {
       const scene = createInitialScene()
       const res = executeSceneCommand(scene, {

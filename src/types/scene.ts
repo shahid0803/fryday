@@ -37,18 +37,14 @@ export type SceneState = {
   history: SceneSnapshot[]
 }
 
+export type TransformUpdate = Partial<Pick<SceneObject, 'position' | 'rotation' | 'scale'>>
+
 export type SceneCommand =
   | { type: 'selectObject'; objectId: string }
   | { type: 'moveObject'; objectId: string; position: [number, number, number] }
   | { type: 'rotateObject'; objectId: string; rotation: [number, number, number] }
   | { type: 'scaleObject'; objectId: string; scale: [number, number, number] }
-  | {
-      type: 'setTransform'
-      objectId: string
-      position?: [number, number, number]
-      rotation?: [number, number, number]
-      scale?: [number, number, number]
-    }
+  | ({ type: 'setTransform'; objectId: string } & TransformUpdate)
   | { type: 'hideObject'; objectId: string }
   | { type: 'showObject'; objectId: string }
   | { type: 'removeObject'; objectId: string }

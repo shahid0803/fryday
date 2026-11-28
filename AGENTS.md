@@ -1,5 +1,7 @@
 # FRYDAY engineering instructions
 
+- This repository primarily develops FRYDAY ENGINE. The existing frontend is the functional test environment. Change it only for engine behavior or verification. Brand, cosmetic redesigns, animations and immersive presentation belong to the separately developed FRYDAY EXPERIENCE.
+- Keep engine behavior independent of presentation components and animation lifecycles. Keep canonical scene state as the source of truth and integrate through versioned, typed contracts. See [frontend integration](docs/integration/FRONTEND-CONTRACT.md).
 - Inspect the current branch, remote, working tree, applicable instructions, tests, and source before editing. Start with [current status](docs/CURRENT-STATUS.md) and [next task](docs/NEXT-TASK.md).
 - Work on one bounded task at a time. Prefer small, reviewable changes. Preserve existing functionality, user edits, and unrelated work. Keep merge and rebase decisions explicit. Never force-push.
 - Retain the existing React, TypeScript, Vite, Three.js, React Three Fiber, Drei, Express, scene-command, and provider boundaries by default. Add dependencies only for a concrete need and record consequential decisions.

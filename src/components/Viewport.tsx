@@ -3,24 +3,22 @@ import { Grid, Line, OrbitControls, TransformControls, useGLTF } from '@react-th
 import { Component, Suspense, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { Object3D } from 'three'
-import type { SceneObject } from '../types/scene'
+import { readTransformUpdate } from '../scene/transformGesture'
+import type { TransformMode } from '../scene/transformGesture'
+import type { SceneObject, TransformUpdate } from '../types/scene'
 
-export type TransformUpdate = {
-  position?: [number, number, number]
-  rotation?: [number, number, number]
-  scale?: [number, number, number]
-}
+export type { TransformUpdate } from '../types/scene'
 
 interface ViewportProps {
   objects: SceneObject[]
   selectedId: string
-  transformMode?: 'translate' | 'rotate' | 'scale'
+  transformMode?: TransformMode
   onSelect: (objectId: string) => void
   onTransformChange?: (objectId: string, transform: TransformUpdate) => void
 }
 
-// Error boundary to catch any GLTF or rendering failure inside Three.js
-class ViewportErrorBoundary extends Component<
+// Keep an asset's loading or failure state local to its scene group.
+class AssetErrorBoundary extends Component<
   { fallback: React.ReactNode; children: React.ReactNode },
   { hasError: boolean }
 > {
@@ -29,7 +27,7 @@ class ViewportErrorBoundary extends Component<
     return { hasError: true }
   }
   componentDidCatch(error: unknown) {
-    console.error('Three.js Viewport error:', error)
+    console.error('Unable to render scene asset:', error)
   }
   render() {
     if (this.state.hasError) return this.props.fallback
@@ -123,32 +121,17 @@ export function Viewport({
         />
 
         {/* Scene Objects — rendered at their world-space positions from sceneTools.ts */}
-        <ViewportErrorBoundary
-          fallback={
-            <mesh position={[0, 1, 0]}>
-              <boxGeometry args={[1, 1, 1]} />
-              <meshStandardMaterial color="#e11d48" wireframe />
-            </mesh>
-          }
-        >
-          <Suspense fallback={<ModelLoadingFallback />}>
-            {objects
-              .filter((object) => object.visible)
-              .map((object) => (
-                <ModelPart
-                  key={object.id}
-                  object={object}
-                  selected={selectedId === object.id}
-                  transformMode={transformMode}
-                  onSelect={onSelect}
-                  onTransformChange={onTransformChange}
-                />
-              ))}
-          </Suspense>
-        </ViewportErrorBoundary>
+        <SceneModels
+          objects={objects}
+          selectedId={selectedId}
+          transformMode={transformMode}
+          onSelect={onSelect}
+          onTransformChange={onTransformChange}
+        />
 
         {/* Orbit Controls with smooth damping */}
         <OrbitControls
+          makeDefault
           enablePan
           enableZoom
           enableRotate
@@ -163,9 +146,22 @@ export function Viewport({
   )
 }
 
+export function SceneModels({ objects, selectedId, transformMode, onSelect, onTransformChange }: ViewportProps) {
+  return objects.filter((object) => object.visible).map((object) => (
+    <ModelPart
+      key={object.id}
+      object={object}
+      selected={selectedId === object.id}
+      transformMode={transformMode}
+      onSelect={onSelect}
+      onTransformChange={onTransformChange}
+    />
+  ))
+}
+
 function ModelLoadingFallback() {
   return (
-    <mesh position={[0, 1, 0]}>
+    <mesh>
       <octahedronGeometry args={[0.35, 0]} />
       <meshStandardMaterial color="#4EEDDE" wireframe opacity={0.6} transparent />
     </mesh>
@@ -175,15 +171,13 @@ function ModelLoadingFallback() {
 interface ModelPartProps {
   object: SceneObject
   selected: boolean
-  transformMode?: 'translate' | 'rotate' | 'scale'
+  transformMode?: TransformMode
   onSelect: (id: string) => void
   onTransformChange?: (id: string, transform: TransformUpdate) => void
 }
 
 function ModelPart({ object, selected, transformMode = 'translate', onSelect, onTransformChange }: ModelPartProps) {
   const ref = useRef<Object3D>(null)
-  const scaleMod = selected ? 1.03 : 1.0
-  const scaledScale = object.scale.map((v) => v * scaleMod) as [number, number, number]
 
   return (
     <>
@@ -191,14 +185,23 @@ function ModelPart({ object, selected, transformMode = 'translate', onSelect, on
         ref={ref}
         position={object.position}
         rotation={object.rotation}
-        scale={scaledScale}
+        scale={object.scale}
         onClick={(e) => {
           e.stopPropagation()
           onSelect(object.id)
         }}
       >
         {object.assetUrl ? (
-          <GeneratedModel url={object.assetUrl} />
+          <AssetErrorBoundary key={object.assetUrl} fallback={
+            <mesh>
+              <boxGeometry args={[1, 1, 1]} />
+              <meshStandardMaterial color="#e11d48" wireframe />
+            </mesh>
+          }>
+            <Suspense fallback={<ModelLoadingFallback />}>
+              <GeneratedModel url={object.assetUrl} />
+            </Suspense>
+          </AssetErrorBoundary>
         ) : (
           renderProceduralMesh(object.id, selected)
         )}
@@ -211,14 +214,8 @@ function ModelPart({ object, selected, transformMode = 'translate', onSelect, on
           size={0.6}
           onMouseUp={() => {
             if (ref.current && onTransformChange) {
-              const p = ref.current.position
-              const r = ref.current.rotation
-              const s = ref.current.scale
-              onTransformChange(object.id, {
-                position: [Number(p.x.toFixed(4)), Number(p.y.toFixed(4)), Number(p.z.toFixed(4))],
-                rotation: [Number(r.x.toFixed(4)), Number(r.y.toFixed(4)), Number(r.z.toFixed(4))],
-                scale: [Number(s.x.toFixed(4)), Number(s.y.toFixed(4)), Number(s.z.toFixed(4))],
-              })
+              const transform = readTransformUpdate(transformMode, ref.current)
+              if (transform) onTransformChange(object.id, transform)
             }
           }}
         />

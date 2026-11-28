@@ -418,12 +418,14 @@ export function getSceneContext(scene: SceneState): SceneContext {
  */
 export function resolveObjectId(value: string, scene: SceneState): string | null {
   const target = normalizeText(value)
+  const exactId = scene.objects.find((object) => object.id === value)
+  if (exactId) return exactId.id
+  const exactName = scene.objects.find((object) =>
+    normalizeText(object.id) === target || normalizeText(object.name) === target,
+  )
+  if (exactName) return exactName.id
 
   for (const object of scene.objects) {
-    if (normalizeText(object.id) === target || normalizeText(object.name) === target) {
-      return object.id
-    }
-
     const aliases = OBJECT_ALIASES[object.id] ?? []
     if (aliases.some((alias) => normalizeText(alias) === target)) {
       return object.id

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { readFile } from 'node:fs/promises'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { describe, expect, it, vi } from 'vitest'
 import { DevelopmentMockProvider } from './index'
 
 describe('credit-free 3D provider', () => {
@@ -7,18 +9,17 @@ describe('credit-free 3D provider', () => {
     const created = await provider.createTask({ prompt: 'mock mountain bike' })
 
     expect(created.status).toBe('IN_PROGRESS')
-    const task = await new Promise<typeof created>((resolve) => {
-      const timer = setInterval(async () => {
-        const current = await provider.getTask(created.id)
-        if (current.status === 'SUCCEEDED') {
-          clearInterval(timer)
-          resolve(current)
-        }
-      }, 250)
-    })
-
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5000)
+    const task = await provider.getTask(created.id).finally(() => now.mockRestore())
+    expect(task.status).toBe('SUCCEEDED')
     expect(task.modelUrl).toBe('/mock-assets/mock-cube.glb')
-  }, 7000)
+    const fixture = new URL(`../../public${task.modelUrl}`, import.meta.url)
+    const bytes = Uint8Array.from(await readFile(fixture))
+    const model = await new GLTFLoader().parseAsync(bytes.buffer, '')
+    let hasMesh = false
+    model.scene.traverse((object) => { hasMesh ||= 'isMesh' in object && object.isMesh === true })
+    expect(hasMesh).toBe(true)
+  })
 
   it('cancels a local task without contacting an external provider', async () => {
     const provider = new DevelopmentMockProvider()

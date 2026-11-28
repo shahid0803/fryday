@@ -1,7 +1,8 @@
 import { parseTextCommand } from './realtimeTools'
 import { generate3DModel } from './generationClient'
 import { executeSceneCommand, createInitialScene } from '../scene/sceneTools'
-import type { ConnectionState, GenerationState, SceneState, TranscriptMessage } from '../types/scene'
+import type { SceneTransaction } from '../scene/sceneSession'
+import type { ConnectionState, GenerationState, SceneState, ToolResult, TranscriptMessage } from '../types/scene'
 
 export type RealtimeClientListener<T> = (value: T) => void
 
@@ -10,7 +11,6 @@ export class RealtimeAIClient {
   private status: ConnectionState = 'OFFLINE'
   private onStatusChange: RealtimeClientListener<ConnectionState> | null = null
   private onTranscriptChange: RealtimeClientListener<TranscriptMessage[]> | null = null
-  private onSceneChange: RealtimeClientListener<SceneState> | null = null
   private onGenerationChange: RealtimeClientListener<GenerationState> | null = null
   private micStream: MediaStream | null = null
 
@@ -20,10 +20,6 @@ export class RealtimeAIClient {
 
   onTranscript(listener: RealtimeClientListener<TranscriptMessage[]>): void {
     this.onTranscriptChange = listener
-  }
-
-  onScene(listener: RealtimeClientListener<SceneState>): void {
-    this.onSceneChange = listener
   }
 
   onGeneration(listener: RealtimeClientListener<GenerationState>): void {
@@ -95,11 +91,11 @@ export class RealtimeAIClient {
     }
   }
 
-  async sendText(text: string, updateScene: (updater: (scene: SceneState) => SceneState) => void): Promise<void> {
+  async sendText(text: string, transact: (transaction: SceneTransaction) => ToolResult): Promise<void> {
     this.addUserMessage(text)
     this.setStatus('THINKING')
 
-    await new Promise((resolve) => window.setTimeout(resolve, 160))
+    await new Promise((resolve) => setTimeout(resolve, 160))
 
     if (/^(create|generate|make|build)\b/.test(text.trim().toLowerCase()) && /(3d|model|asset|bike|vehicle|chair|lamp|helmet)/.test(text.toLowerCase())) {
       try {
@@ -108,22 +104,11 @@ export class RealtimeAIClient {
           this.onGenerationChange?.(state)
           this.setStatus(state.status === 'GENERATING' ? 'EXECUTING' : 'CONNECTED')
         })
-        let nextScene: SceneState | undefined
-        updateScene((current) => {
-          nextScene = executeSceneCommand(current, {
-            type: 'insertGeneratedAsset',
-            asset: {
-              id: asset.id,
-              name: asset.name,
-              modelUrl: asset.modelUrl,
-              thumbnailUrl: asset.thumbnailUrl,
-              position: [0, 0.8, 0],
-              scale: [1, 1, 1],
-            },
-          }).scene
-          return nextScene
-        })
-        if (nextScene) this.onSceneChange?.(nextScene)
+        const result = transact((current) => executeSceneCommand(current, {
+          type: 'insertGeneratedAsset',
+          asset,
+        }))
+        if (!result.success) throw new Error(result.error ?? 'Unable to insert generated asset.')
         this.addAssistantMessage(`${asset.name} is ready and added to the scene.`)
       } catch (error) {
         this.setStatus('ERROR')
@@ -133,23 +118,18 @@ export class RealtimeAIClient {
       return
     }
 
-    let result: ReturnType<typeof parseTextCommand> | undefined
-    updateScene((current) => {
-      result = parseTextCommand(text, current)
-      return result.scene
-    })
     this.setStatus('EXECUTING')
+    const result = transact((current) => parseTextCommand(text, current))
 
-    if (!result || !result.result.success) {
+    if (!result.success) {
       this.setStatus('ERROR')
-      const message = result?.result.error ?? 'Unsupported command.'
+      const message = result.error ?? 'Unsupported command.'
       this.addAssistantMessage(message)
       this.setStatus('CONNECTED')
       return
     }
 
-    this.onSceneChange?.(result.scene)
-    const responseText = result.result.message ?? 'Command executed.'
+    const responseText = result.message ?? 'Command executed.'
     this.addAssistantMessage(responseText)
     this.setStatus('CONNECTED')
   }

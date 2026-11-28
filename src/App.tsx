@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
 import { RealtimeAIClient } from './ai/realtimeClient'
 import { AssistantFeed } from './components/AssistantFeed'
@@ -9,13 +9,13 @@ import { SceneHierarchy } from './components/SceneHierarchy'
 import { TelemetryOverlay } from './components/TelemetryOverlay'
 import { TopBar } from './components/TopBar'
 import { Viewport } from './components/Viewport'
-import type { TransformUpdate } from './components/Viewport'
-import { createInitialScene, executeSceneCommand } from './scene/sceneTools'
-import type { ConnectionState, GenerationState, SceneState, TranscriptMessage } from './types/scene'
+import { createSceneSession } from './scene/sceneSession'
+import type { ConnectionState, GenerationState, TranscriptMessage, TransformUpdate } from './types/scene'
 import './App.css'
 
 export default function App() {
-  const [scene, setScene] = useState<SceneState>(() => createInitialScene())
+  const [sceneSession] = useState(() => createSceneSession())
+  const scene = useSyncExternalStore(sceneSession.subscribe, sceneSession.getSnapshot)
   const [status, setStatus] = useState<ConnectionState>('OFFLINE')
   const [generation, setGeneration] = useState<GenerationState>({ status: 'IDLE', progress: 0 })
   const [activeTab, setActiveTab] = useState<string>('WORKSPACE')
@@ -47,7 +47,6 @@ export default function App() {
     const client = new RealtimeAIClient()
     client.onStatus(setStatus)
     client.onTranscript(setTranscript)
-    client.onScene(setScene)
     client.onGeneration(setGeneration)
     void client.connect()
     clientRef.current = client
@@ -85,32 +84,23 @@ export default function App() {
 
   // Unified Command Bus dispatches:
   const handleSelectObject = (objectId: string) => {
-    const outcome = executeSceneCommand(scene, { type: 'selectObject', objectId })
-    setScene(outcome.scene)
+    sceneSession.dispatch({ type: 'selectObject', objectId })
   }
 
-  const handleToggleVisibility = (objectId: string, currentVisible: boolean) => {
-    const outcome = executeSceneCommand(scene, {
-      type: currentVisible ? 'hideObject' : 'showObject',
-      objectId,
-    })
-    setScene(outcome.scene)
+  const handleToggleVisibility = (objectId: string) => {
+    const target = sceneSession.getSnapshot().objects.find((object) => object.id === objectId)
+    if (target) {
+      sceneSession.dispatch({ type: target.visible ? 'hideObject' : 'showObject', objectId })
+    }
   }
 
   const handleTransformChange = (objectId: string, transform: TransformUpdate) => {
-    const outcome = executeSceneCommand(scene, {
-      type: 'setTransform',
-      objectId,
-      position: transform.position,
-      rotation: transform.rotation,
-      scale: transform.scale,
-    })
-    setScene(outcome.scene)
+    sceneSession.dispatch({ ...transform, type: 'setTransform', objectId })
   }
 
   const handleCommandSend = async (text: string) => {
     if (!clientRef.current || !text.trim()) return
-    await clientRef.current.sendText(text.trim(), (updater) => setScene(updater))
+    await clientRef.current.sendText(text.trim(), sceneSession.transact)
   }
 
   const handleToggleVoice = async () => {
