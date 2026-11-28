@@ -1,4 +1,4 @@
-import { createRoot, extend } from '@react-three/fiber'
+import { createRoot, events, extend } from '@react-three/fiber'
 import { act } from 'react'
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, OctahedronGeometry } from 'three'
 import type { WebGLRenderer } from 'three'
@@ -42,6 +42,39 @@ it('isolates a failing asset while a selected sibling keeps its authored scale',
   } finally {
     await act(async () => root.unmount())
     logError.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('selects on a click but ignores the click delivered after a drag', async () => {
+  extend({ BoxGeometry, Group, Mesh, MeshStandardMaterial })
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const canvas = new EventTarget() as HTMLCanvasElement
+  const gl = { render: vi.fn(), setPixelRatio: vi.fn(), setSize: vi.fn() } as unknown as WebGLRenderer
+  const root = createRoot(canvas)
+  const onSelect = vi.fn()
+  try {
+    await root.configure({
+      gl, events, frameloop: 'never',
+      camera: { position: [0, 0.9, 5], rotation: [0, 0, 0] },
+      size: { width: 100, height: 100, top: 0, left: 0 },
+    })
+    const frame = createInitialScene().objects[0]!
+    const store = root.render(<SceneModels objects={[frame]} selectedId="" onSelect={onSelect} />)
+    await act(async () => {})
+    const state = store.getState()
+    state.scene.updateMatrixWorld(true)
+    state.camera.updateMatrixWorld(true)
+    const handlers = state.events.handlers!
+    const pointer = (offsetX: number) => ({ offsetX, offsetY: 50 }) as unknown as PointerEvent
+    handlers.onPointerDown(pointer(45))
+    handlers.onClick(pointer(55))
+    expect(onSelect).not.toHaveBeenCalled()
+    handlers.onPointerDown(pointer(55))
+    handlers.onClick(pointer(55))
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(frame.id)
+  } finally {
+    await act(async () => root.unmount())
     vi.unstubAllGlobals()
   }
 })

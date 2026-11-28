@@ -187,6 +187,8 @@ function ModelPart({ object, selected, transformMode = 'translate', onSelect, on
         rotation={object.rotation}
         scale={object.scale}
         onClick={(e) => {
+          // The canvas can emit a click after a gizmo drag over another mesh.
+          if (e.delta > 2) return
           e.stopPropagation()
           onSelect(object.id)
         }}
